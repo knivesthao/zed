@@ -2908,24 +2908,28 @@ impl ConversationView {
                     acp_v2::ElicitationMode::Form(mode) => Some(mode.requested_schema.clone()),
                     _ => None,
                 };
-                (elicitation.id.clone(), is_pending, schema)
+                let message = elicitation.request.message.clone();
+                (elicitation.id.clone(), is_pending, schema, message)
             })
             .collect::<Vec<_>>();
 
         let known_ids = elicitations
             .iter()
-            .map(|(id, _, _)| id.clone())
+            .map(|(id, _, _, _)| id.clone())
             .collect::<HashSet<_>>();
         self.request_elicitation_form_states
             .retain(|id, _| known_ids.contains(id));
 
-        for (id, is_pending, schema) in elicitations {
+        for (id, is_pending, schema, message) in elicitations {
             if is_pending
                 && let Some(schema) = schema
                 && !self.request_elicitation_form_states.contains_key(&id)
             {
-                self.request_elicitation_form_states
-                    .insert(id, ElicitationFormState::new(&schema, window, cx));
+                let mut form_state = ElicitationFormState::new(&schema, window, cx);
+                form_state.set_message_editor(ElicitationFormState::selectable_message_editor(
+                    &message, window, cx,
+                ));
+                self.request_elicitation_form_states.insert(id, form_state);
             } else if !is_pending {
                 self.request_elicitation_form_states.remove(&id);
             }

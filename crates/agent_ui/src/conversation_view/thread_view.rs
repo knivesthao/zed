@@ -3520,10 +3520,11 @@ impl ThreadView {
                     acp_v2::ElicitationMode::Form(mode) => Some(mode.requested_schema.clone()),
                     _ => None,
                 },
+                elicitation.request.message.clone(),
             )
         });
 
-        let Some((id, is_pending, schema)) = entry else {
+        let Some((id, is_pending, schema, message)) = entry else {
             return;
         };
 
@@ -3531,8 +3532,11 @@ impl ThreadView {
             && let Some(schema) = schema
             && !self.elicitation_form_states.contains_key(&id)
         {
-            self.elicitation_form_states
-                .insert(id, ElicitationFormState::new(&schema, window, cx));
+            let mut form_state = ElicitationFormState::new(&schema, window, cx);
+            form_state.set_message_editor(ElicitationFormState::selectable_message_editor(
+                &message, window, cx,
+            ));
+            self.elicitation_form_states.insert(id, form_state);
         } else if !is_pending {
             self.elicitation_form_states.remove(&id);
         }

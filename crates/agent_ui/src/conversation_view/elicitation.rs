@@ -42,6 +42,7 @@ pub(crate) struct ElicitationFormSubmission {
 pub(crate) struct ElicitationFormState {
     fields: HashMap<String, ElicitationFieldState>,
     field_errors: HashMap<String, SharedString>,
+    message_editor: Option<Entity<Editor>>,
     is_submitting: bool,
 }
 
@@ -135,8 +136,29 @@ impl ElicitationFormState {
         Self {
             fields,
             field_errors: HashMap::default(),
+            message_editor: None,
             is_submitting: false,
         }
+    }
+
+    /// Read-only editor holding the question text, so it can be selected
+    /// and copied like any other editor content. Plain labels are not
+    /// selectable, which is what made elicitation text uncopyable.
+    pub(crate) fn selectable_message_editor(
+        message: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Editor> {
+        cx.new(|cx| {
+            let mut editor = Editor::auto_height_unbounded(1, window, cx);
+            editor.set_text(message, window, cx);
+            editor.set_read_only(true);
+            editor
+        })
+    }
+
+    pub(crate) fn set_message_editor(&mut self, editor: Entity<Editor>) {
+        self.message_editor = Some(editor);
     }
 
     fn snapshot(&self, cx: &App) -> ElicitationFormSubmission {
@@ -730,6 +752,27 @@ mod tests {
             ]
         );
         assert_eq!(*form_events.borrow(), ["cancel", "cancel", "submit"]);
+    }
+
+    #[gpui::test]
+    async fn message_editor_preserves_question_text(cx: &mut TestAppContext) {
+        init_keyboard_test(cx);
+
+        cx.add_window(|window, cx| {
+            let mut form_state =
+                ElicitationFormState::new(&acp::ElicitationSchema::new(), window, cx);
+            assert!(form_state.message_editor.is_none());
+
+            let editor =
+                ElicitationFormState::selectable_message_editor("Which approach?", window, cx);
+            assert_eq!(editor.read(cx).text(cx), "Which approach?");
+            assert!(editor.read(cx).read_only(cx));
+
+            form_state.set_message_editor(editor);
+            assert!(form_state.message_editor.is_some());
+
+            Editor::single_line(window, cx)
+        });
     }
 
     #[test]
@@ -2001,10 +2044,24 @@ impl<'a> ElicitationCard<'a> {
             ElicitationStatus::Completed => ("Completed", IconName::Check, Color::Success),
         };
 
-        let body = v_flex()
-            .gap_2()
-            .p_3()
-            .child(Label::new(self.elicitation.request.message.clone()).size(LabelSize::Small));
+        let question = match self
+            .form_state
+            .and_then(|state| state.message_editor.clone())
+        {
+            Some(editor) => div()
+                .rounded_sm()
+                .border_1()
+                .border_color(cx.theme().colors().border.opacity(0.6))
+                .bg(cx.theme().colors().editor_background)
+                .px_2()
+                .py_1()
+                .child(editor.into_any_element())
+                .into_any_element(),
+            None => Label::new(self.elicitation.request.message.clone())
+                .size(LabelSize::Small)
+                .into_any_element(),
+        };
+        let body = v_flex().gap_2().p_3().child(question);
         let body = match &self.elicitation.request.mode {
             acp::ElicitationMode::Form(mode) if is_pending => {
                 body.child(self.render_form(mode, cx))
